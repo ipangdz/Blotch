@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com">
+<style>
+:root{color-scheme:dark;font:13px -apple-system,BlinkMacSystemFont,sans-serif;background:#09090b;color:#fafafa}
+body{margin:0;text-align:center}main{display:grid;place-content:center;position:absolute;inset:0}
+#video,iframe{border:0;width:100%;height:100%;position:absolute;inset:0}
+[hidden]{display:none}p{max-width:300px;line-height:1.5;margin:0 auto 16px}button{font:inherit;font-weight:500;background:#303034;color:white;border:0;border-radius:9px;padding:8px 14px;margin:0 3px}button:hover{background:#454549}
+</style>
+</head>
+<body>
+<main><p id="status" role="status">Connecting to YouTube…</p><div id="actions" hidden><button onclick="notify('retry')">Try again</button><button onclick="notify('music')">Play in Blotch</button></div></main>
+<div id="video"></div>
+<script>
+'use strict';
+const videoID='__VIDEO__', checking=__CHECK__;
+let player, presented=true, ready=false, failed=false, timer;
+const notify=(kind,data={})=>window.webkit.messageHandlers.blotch.postMessage({kind,...data});
+function failure(code) {
+  if (failed) return;
+  failed=true; ready=false; clearInterval(timer);
+  if (player && player.destroy) player.destroy();
+  document.getElementById('video')?.remove();
+  document.getElementById('status').textContent=code===101||code===150
+    ? 'This track is unavailable in the video player.' : 'YouTube couldn’t load this track here.';
+  document.getElementById('actions').hidden=false;
+  notify('error',{code});
+}
+function sample() {
+  if (!ready || failed) return;
+  notify('sample',{state:player.getPlayerState(), elapsed:player.getCurrentTime(), duration:player.getDuration()});
+}
+function setPresented(visible) {
+  presented=visible;
+  if (!visible && ready) player.pauseVideo();
+}
+function control(action,seconds) {
+  if (!ready || failed) return;
+  if (action==='seek') {
+    player.seekTo(seconds,true);
+    // Paused seeks may complete without a state change.
+    setTimeout(sample,400);
+    setTimeout(sample,1200);
+  }
+  if (action==='pause') player.pauseVideo();
+  if (action==='play') player.playVideo();
+}
+function onYouTubeIframeAPIReady() {
+  if (failed) return;
+  player=new YT.Player('video',{
+    host:'https://www.youtube-nocookie.com',width:'100%',height:'100%',videoId:videoID,
+    playerVars:{origin:location.origin,playsinline:1,controls:__CONTROLS__,autoplay:0},
+    events:{
+      onReady(){
+        ready=true;
+        const controls=new URL(player.getIframe().src).searchParams.get('controls');
+        notify('ready',{origin:location.origin,controls});
+        if (checking) player.mute();
+        if (presented) player.playVideo();
+      },
+      onStateChange({data}) {
+        if (!ready || failed) return;
+        if (!presented && data===1) { player.pauseVideo(); return; }
+        clearInterval(timer);
+        sample();
+        if (data===1) timer=setInterval(sample,2000);
+      },
+      onAutoplayBlocked(){notify('blocked')},
+      onError({data}){failure(data)}
+    }
+  });
+}
+setTimeout(()=>{if(!ready)failure(-1)},15000);
+</script>
+<script src="https://www.youtube.com/iframe_api" onerror="failure(-2)"></script>
+</body>
+</html>

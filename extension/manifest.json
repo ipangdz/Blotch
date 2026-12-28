@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "version": "0.6.1",
+  "name": "Blotch Media",
+  "description": "Connect playing media to Blotch on this Mac. Private tabs are excluded.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzSQz4FbIALogrVx9k6MKIyB4lujjB2rcNt9701rNrPiHXurykvGywk2kB9mGCo1G4yIIkDWPRmC5iK5Fz5qpWZelbIc0vF8wKjfAjxt3/VBMwMJSdveSJldmGaaNqS+cwIxUc6u/Ux/9+z59Hrbzc/rAmotFg+g33gpidoabtyCKydChTWAZPjXK7CqjLY69LZpatS7OjsY5OxwMhnbBB5MaZaZxs4KFh6dBbujxes1tOM62MZHOOwpqp7B7/SUHWaLjWzL8envY0wZ3UuFd6R+/OZE00AviLhPXSoGom7zLsI/k2/IVqK5ONKYlltKuYhkimCPCQv87+1/+jtilrwIDAQAB",
+  "incognito": "not_allowed",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": [
+      "background.js"
+    ],
+    "preferred_environment": [
+      "service_worker",
+      "document"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "media@blotch.local"
+    }
+  }
+}

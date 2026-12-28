@@ -1,0 +1,48 @@
+namespace notch
+
+priv fn preview(key: str, title: str, icon: str, sample: str, col: u64, y: u64) needs { Mac } {
+    let mark = if yes("pref.$key") { "activityOn" } else { "activity" }
+    draw(mark, "toggle:$key", title, "$icon|$sample", col * 246, y, 232, 96)
+}
+priv fn activities() needs { Mac } {
+    list(FORM_X, 60, FORM_W, 502)
+    line("heading", "Sound and keys", 0, 0, 420, 28)
+    preview("tracks", "Now Playing", "music.note", "Now playing", 0, 36)
+    preview("headphones", "Audio output", "headphones", "Headphones", 1, 36)
+    preview("hud", "Volume", "speaker.wave.2.fill", "75%", 0, 144)
+    preview("brightness", "Brightness", "sun.max.fill", "60%", 1, 144)
+    preview("caps", "Caps Lock", "capslock.fill", "On", 0, 252)
+    preview("mic", "Microphone in use", "mic.fill", "In use", 1, 252)
+
+    line("heading", "Power and devices", 0, 368, 420, 28)
+    preview("battery", "Mac battery", "battery.100", "100%", 0, 404)
+    preview("accessories", "Accessory battery", "computermouse.fill", "Low · 15%", 1, 404)
+    preview("bluetooth", "Bluetooth input", "keyboard.fill", "Connected", 0, 512)
+    preview("drives", "External drives", "externaldrive.fill", "Mounted", 1, 512)
+    preview("wifi", "Wi-Fi", "wifi", "Connected", 0, 620)
+    preview("network", "Network access", "wifi.slash", "Offline", 1, 620)
+
+    line("heading", "Files and system", 0, 736, 420, 28)
+    preview("fileAlerts", "File Tray", "tray.fill", "3 files", 0, 772)
+    preview("downloads", "Downloads", "arrow.down.circle.fill", "1 download", 1, 772)
+    preview("clipAlerts", "Clipboard count", "doc.on.clipboard", "4 clips", 0, 880)
+    preview("appRemoval", "App removed", "trash.fill", "Removed", 1, 880)
+    preview("unlock", "Screen unlock", "lock.open.fill", "Unlocked", 0, 988)
+    preview("cpuAlert", "Sustained CPU", "cpu", "High · 92%", 1, 988)
+    preview("clockAlerts", "Timer sound", "timer", "Time’s up", 0, 1096)
+    preview("builds", "Xcode builds", "hammer.fill", "Building", 1, 1096)
+    preview("vpn", "VPN status", "lock.shield.fill", "Connected", 0, 1204)
+    preview("recording", "Recording controls", "record.circle", "00:24", 1, 1204)
+    preview("trayReopen", "Reopen Tray", "tray.and.arrow.up.fill", "Reopen", 0, 1312)
+    preview("lyricStrip", "Live lyric line", "quote.bubble", "Lyrics", 1, 1312)
+    preview("displayAlerts", "Displays", "display", "Connected", 0, 1420)
+    preview("paired", "All paired devices", "dot.radiowaves.left.and.right", "Connected", 1, 1420)
+    line("small", "All paired devices requires Bluetooth access and includes input devices.", 0, 1528, 474, 24)
+    line("small", "Start silent screen recordings from More. Set up Clipboard in Connections.", 0, 1552, 474, 24)
+    end_list(1588)
+}
+
+test "preview columns fit the settings viewport" {
+    assert 246 + 232 <= FORM_W
+    assert 3u64 * 96 + 2 * 12 == 312
+}

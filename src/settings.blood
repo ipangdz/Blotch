@@ -1,0 +1,238 @@
+namespace notch
+
+// The sidebar and form share a common top line. Rows use a single switch
+// column, inset 16 points on each side of the enclosing surface.
+const FORM_X: u64 = 216
+const FORM_W: u64 = 480
+const FORM_IN: u64 = FORM_X + 16
+const FORM_END: u64 = FORM_X + FORM_W - 16
+const PREF_H: u64 = 56
+
+priv fn setting(key: str, title: str, note: str, y: u64) needs { Mac } {
+    line("body", title, FORM_IN, y + 8, 388, 20)
+    line("small", note, FORM_IN, y + 28, 388, 20)
+    draw("switch", "toggle:$key", if yes("pref.$key") { "1" } else { "0" }, title, FORM_END - 44, y + 14, 44, 28)
+}
+priv fn appearance_switch(key: str, title: str, x: u64, y: u64, w: u64) needs { Mac } {
+    line("body", title, x, y, w - 44, 32)
+    draw("switch", "toggle:$key", if yes("pref.$key") { "1" } else { "0" }, title, x + w - 44, y + 2, 44, 28)
+}
+priv fn option(key: str, label: str, active: bool, x: u64, y: u64, w: u64) needs { Mac } {
+    draw(if active { "selected" } else { "segment" }, key, label, "", x, y, w, 28)
+}
+priv fn widths(x: u64, y: u64) needs { Mac } {
+    let width = wave_width(get("pref.waveWidth"))
+    draw("well", "", "", "", x, y, 328, 34)
+    option("width:Short", "Short", width == 22, x + 3, y + 3, 107)
+    option("width:Medium", "Medium", width == 34, x + 110, y + 3, 108)
+    option("width:Long", "Long", width == 46, x + 218, y + 3, 107)
+}
+priv fn contrast(x: u64, y: u64) needs { Mac } {
+    let dark = yes("pref.alwaysDark")
+    draw("well", "", "", "", x, y, 328, 34)
+    option("contrast:auto", "Adaptive", !dark, x + 3, y + 3, 161)
+    option("contrast:dark", "Always Dark", dark, x + 164, y + 3, 161)
+}
+priv fn material(x: u64, y: u64) needs { Mac } {
+    let style = get("style")
+    draw("well", "", "", "", x, y, 328, 34)
+    option("choose:Black", "Black", style == "Black", x + 3, y + 3, 84)
+    option("choose:Liquid Glass", "Liquid Glass", style == "Liquid Glass", x + 88, y + 3, 120)
+    option("choose:Clear Glass", "Clear Glass", style == "Clear Glass", x + 209, y + 3, 116)
+}
+priv fn section(page_name: str, label: str, icon: str, y: u64) needs { Mac } {
+    draw(if page_name == label { "sideOn" } else { "side" }, "section:$label", label, icon, 10, y, 164, 32)
+}
+priv fn group_box(y: u64, n: u64) needs { Mac } {
+    card(FORM_X, y, FORM_W, PREF_H * n)
+    for i in 1..n { rule(FORM_IN, y + PREF_H * i, FORM_W - 32) }
+}
+priv fn agent_row(client: str, approvals: bool, y: u64) needs { Mac } {
+    line("body", client, FORM_IN, y, 146, PREF_H)
+    btn("setup:ask:$client", "Questions", "doc.on.doc", FORM_END - 286, y + 12, 124)
+    btn("setup:hook:$client", if approvals { "Status & approvals" } else { "Status" },
+        "doc.on.doc", FORM_END - 154, y + 12, 154)
+}
+priv fn settings() needs { Mac } {
+    Mac.area(728, 580)
+    draw("sidebar", "", "", "", 0, 0, 184, 580)
+    let current = get("section")
+    draw("settingsSearch", "settingsSearch", "Search settings", "magnifyingglass", 12, 42, 160, 28)
+    section(current, "Appearance", "circle.lefthalf.filled", 84)
+    section(current, "Pages", "square.grid.2x2.fill", 118)
+    section(current, "Activities", "waveform", 152)
+    section(current, "Connections", "link", 186)
+    section(current, "Agents", "terminal.fill", 220)
+    section(current, "Permissions", "checkmark.shield.fill", 254)
+    section(current, "Shortcuts", "keyboard.fill", 288)
+    section(current, "Updates", "arrow.down.circle.fill", 322)
+    draw("small", "noMatches", "No results", "", 20, 84, 148, 32)
+    let version = get("version")
+    line("small", "Version $version", 20, 536, 146, 24)
+    draw("navArrow", "settingsBack", "Back", "chevron.left", FORM_X, 14, 28, 28)
+    draw("navArrow", "settingsForward", "Forward", "chevron.right", FORM_X + 28, 14, 28, 28)
+    draw("pageTitle", "", current, if current == "Agents" { "Experimental" } else { "" }, FORM_X + 70, 12, if current == "Appearance" { 152 } else { 195 }, CONTROL)
+    settings_form()
+}
+
+// Search reads the same form as the visible page, including dynamic choices.
+@export("an_settings_form")
+pub fn settings_form() needs { Mac } {
+    let current = get("section")
+    if current == "Appearance" {
+        let light = yes("lightDesktop")
+        glyph("lightDesktop", if light { "Preview a dark desktop" } else { "Preview a light desktop" },
+              if light { "moon.fill" } else { "sun.max.fill" }, 444, 12)
+        draw("picker", "selectDisplay", get("displayName"), "chevron.down", 488, 12, 208, CONTROL)
+        draw("preview", "choose:notch", "Notch", if yes("island") { "" } else { "selected" }, FORM_X, 64, 234, 124)
+        draw("preview", "choose:island", "Dynamic Island", if yes("island") { "selected" } else { "" }, 462, 64, 234, 124)
+        card(FORM_X, 206, FORM_W, 264)
+        line("body", "Material", FORM_IN, 206, 108, PREF_H)
+        material(352, 217)
+        rule(FORM_IN, 262, FORM_W - 32)
+        line("body", "Waveform", FORM_IN, 262, 108, 76)
+        draw("well", "", "", "", 352, 271, 328, 58)
+        let current_wave = wave_style(get("pref.waveStyle"))
+        for i in 0..3 {
+            let choice = match i { 0 => "Dense", 1 => "Bars", _ => "Contour" }
+            draw("waveChoice", "waveStyle:$choice", choice, if choice == current_wave { "selected" } else { "" },
+                 355 + 107 * i, 274, 107, 52)
+        }
+        rule(FORM_IN, 338, FORM_W - 32)
+        line("body", "Waveform width", FORM_IN, 338, 120, 44)
+        widths(352, 343)
+        rule(FORM_IN, 382, FORM_W - 32)
+        line("body", "Glass contrast", FORM_IN, 382, 116, 44)
+        contrast(352, 387)
+        rule(FORM_IN, 426, FORM_W - 32)
+        line("body", "Corners", FORM_IN, 426, 184, 44)
+        let corners = if yes("pref.roundCorners") { "Fully Round" } else { "Soft" }
+        draw("picker", "choose:corners", corners, "chevron.down", FORM_END - 148, 432, 148, CONTROL)
+        card(FORM_X, 478, FORM_W, 96)
+        appearance_switch("visible", "Show on this display", FORM_IN, 478, 448)
+        rule(FORM_IN, 510, 448)
+        appearance_switch("menuBarIcon", "Menu bar icon", FORM_IN, 510, 210)
+        appearance_switch("hideIdleIcon", "Hide idle icon", FORM_IN + 238, 510, 210)
+        rule(FORM_IN, 542, 448)
+        appearance_switch("hover", "Open on hover", FORM_IN, 542, 210)
+        appearance_switch("motion", "Spring animations", FORM_IN + 238, 542, 210)
+    } else if current == "Updates" {
+        updates()
+    } else if current == "Pages" {
+        group_box(64, 3)
+        line("body", "Open first", FORM_IN, 64, 184, PREF_H)
+        let start = match get("pref.start") { "home" => "Home", "tray" => "Tray", "work" => "Agents", _ => "Widgets" }
+        draw("picker", "choose:start", start, "chevron.down", FORM_END - 148, 76, 148, CONTROL)
+        setting("shortcuts", "Home shortcuts", "Show quick actions in the More menu.", 120)
+        setting("dense", "Compact Tray", "Use smaller icons and one scrollable row of files.", 176)
+        line("heading", "Widgets", FORM_X, 256, FORM_W, 28)
+        group_box(296, 3)
+        for i in 0..6 {
+            let key = widget_id(i)
+            let x = FORM_IN + (i % 2) * 236
+            let y = 306 + i / 2 * PREF_H
+            draw(if yes("pref.show$key") { "widgetOn" } else { "widgetOff" }, "toggle:show$key", widget_label(i), widget_icon(i), x, y, 212, 36)
+        }
+        group_box(484, 1)
+        setting("fullArtwork", "Full artwork", "Blend the expanded cover into the player.", 484)
+    } else if current == "Agents" {
+        let enabled = yes("pref.agentOptIn")
+        group_box(64, if enabled { 3u64 } else { 1u64 })
+        let connection = if !enabled { "Show requests and activity from agents you connect." }
+            else if yes("connected") { "Listening on this Mac." } else { "Unavailable. Check for another copy of Blotch." }
+        setting("agentOptIn", "Local agent connection", connection, 64)
+        if !enabled {
+            line("small", "Requires a hook or MCP tool in each agent.", FORM_X, 136, 332, CONTROL)
+            btn("agentHelp", "Setup guide", "book", FORM_END - 114, 136, 130)
+            return
+        }
+        setting("decisions", "Questions and approvals", "Unanswered requests stay with the agent.", 120)
+        setting("finished", "Finished turns", "Notify me when an agent finishes a turn.", 176)
+        line("heading", "Copy setup", FORM_X, 248, 260, CONTROL)
+        btn("agentHelp", "Setup guide", "book", FORM_END - 114, 248, 130)
+        group_box(292, 4)
+        agent_row("Codex", true, 292)
+        agent_row("Claude Code", true, 348)
+        agent_row("Grok Build", false, 404)
+        agent_row("Antigravity", false, 460)
+        line("small", fallback(get("setupNote"), "Copy a command or configuration, then follow the setup guide."), FORM_IN, 528, FORM_W - 32, 24)
+    } else if current == "Activities" {
+        activities()
+    } else if current == "Permissions" {
+        let allowed = num("accessGranted")
+        line("muted", "$allowed of 6 confirmed", FORM_X, 64, 376, 24)
+        glyph("refreshAccess", "Refresh access", "arrow.clockwise", FORM_END - 20, 60)
+        line("heading", "Screen and controls", FORM_X, 104, 404, 24)
+        line("heading", "Files and devices", FORM_X, 338, 404, 24)
+        card(FORM_X, 140, FORM_W, 180)
+        card(FORM_X, 374, FORM_W, 180)
+        for i in 0..6 {
+            let y = if i < 3 { 140 + i * 60 } else { 374 + (i - 3) * 60 }
+            let key = get("access.$i.key")
+            draw("accessRow", "access:$key", get("access.$i.name"), get("access.$i.icon"), FORM_X, y, FORM_W, 60)
+        }
+    } else if current == "Shortcuts" {
+        card(FORM_X, 64, FORM_W, PREF_H)
+        line("body", "Open shortcuts in", FORM_IN, 64, 222, PREF_H)
+        let destination = if yes("pref.shortcutInPanel") { "Notch or Island" } else { "New Window" }
+        draw("picker", "choose:shortcutTarget", destination, "chevron.down", FORM_END - 164, 76, 164, CONTROL)
+        let count = num("bindings.count")
+        group_box(136, count)
+        for i in 0..count {
+            let key = get("bindings.$i.key")
+            draw("shortcutKey", "bind:$key", get("bindings.$i.name"), get("bindings.$i.icon"),
+                 FORM_IN, 136 + i * PREF_H, FORM_W - 32, PREF_H)
+        }
+        line("small", fallback(get("keyHint"), "Use ⌘, ⌥ or ⌃. Press again to close. Delete clears. Esc cancels."), FORM_X, 144 + count * PREF_H, FORM_W, 28)
+    } else {
+        group_box(64, 8)
+        setting("media", "Now Playing", "Follow playback on this Mac.", 64)
+        setting("waveform", "Mac audio waveform", "Use output levels without saving audio.", 120)
+        setting("catalog", "YouTube Music", "Find songs, artists and albums in the public catalog.", 176)
+        setting("showMusicVideo", "Show YouTube video in Blotch", "Off keeps the compact music player in Blotch.", 232)
+        setting("blockMusicAds", "Block ad requests", "YouTube Music only. Updates from EasyList daily.", 288)
+        setting("autoplay", "Autoplay similar songs", "Continue after your queue and the current list end.", 344)
+        setting("lyricsOnline", "Find lyrics automatically", "Send title and artist to LRCLIB for missing lyrics.", 400)
+        setting("clipboard", "Clipboard history", "Keep up to 50 items in memory. Turn off to clear.", 456)
+        card(FORM_X, 524, FORM_W, 48)
+        line("body", "Browser extension", FORM_IN, 524, 280, 48)
+        btn("connect", "Set up browser", "link", FORM_END - 140, 532, 140)
+    }
+}
+
+// The bundled notes are available offline, even in local builds.
+priv fn updates() needs { Mac } {
+    let version = get("version")
+    card(FORM_X, 64, FORM_W, 112)
+    draw("mark", "", "", "", FORM_IN, 80, 32, 32)
+    line("title", "Blotch $version", FORM_IN + 46, 80, 138, 32)
+    let expanded = yes("showChanges")
+    if num("history.count") > 0 {
+        btn("showChanges", "What’s New", if expanded { "chevron.up" } else { "chevron.down" }, FORM_END - 262, 80, 126)
+    }
+    btn("welcome", "Replay tour", "play", FORM_END - 128, 80, 128)
+    rule(FORM_IN, 124, FORM_W - 32)
+    login_row(FORM_IN, 132, 448)
+    card(FORM_X, 188, FORM_W, 94)
+    if yes("canUpdate") {
+        line("body", "Check for updates automatically", FORM_IN, 194, 390, 36)
+        draw("switch", "autoUpdates", if yes("autoUpdates") { "1" } else { "0" }, "Check for updates automatically", FORM_END - 44, 198, 44, 28)
+        rule(FORM_IN, 234, FORM_W - 32)
+        line("small", "You choose when to update and restart.", FORM_IN, 242, 270, 32)
+        btn("checkUpdate", "Check for updates", "arrow.clockwise", FORM_END - 166, 242, 166)
+    } else {
+        line("body", get("channel"), FORM_IN, 205, 448, 24)
+        line("muted", get("channelNote"), FORM_IN, 236, 448, 24)
+    }
+    if expanded && num("history.count") > 0 {
+        let i = num("releaseIndex")
+        card(FORM_X, 294, FORM_W, 152)
+        line("heading", "What’s New", FORM_IN, 306, 240, 32)
+        draw("picker", "choose:release", get("history.$i.version"), "chevron.down", FORM_END - 128, 306, 128, CONTROL)
+        rule(FORM_IN, 348, FORM_W - 32)
+        for j in 0..3 {
+            line("muted", get("history.$i.notes.$j"), FORM_IN, 358 + j * 25, 448, 24)
+        }
+    }
+    line("small", get("loginNote"), FORM_X, if expanded { 458 } else { 294 }, FORM_W, 22)
+}

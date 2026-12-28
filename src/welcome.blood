@@ -1,0 +1,92 @@
+namespace notch
+
+// One decision at a time. Escape and the window close button also finish
+// the tour. Reopening it always reads the current profile.
+const TOUR_W: u64 = 672
+const TOUR_H: u64 = 572
+const TOUR_LAST: u64 = 4
+
+priv fn tour_action(key: str) needs { Mac } {
+    let step = num("tourStep")
+    if key == "tour:skip" || (key == "tour:next" && step >= TOUR_LAST) {
+        effect("collapse", "")
+        return
+    }
+    let next = if key == "tour:back" { if step > 0 { step - 1 } else { 0u64 } } else { step + 1 }
+    put("tourStep", "$next")
+    effect("refresh", "")
+}
+priv fn intro(title: str, body: str, y: u64) needs { Mac } {
+    line("tourTitle", title, 28, y, TOUR_W - 56, 42)
+    line("tourText", body, 24, y + 44, TOUR_W - 48, 24)
+}
+priv fn tour_switch(key: str, label: str, y: u64) needs { Mac } {
+    line("body", label, 124, y, 368, 36)
+    draw("switch", "toggle:$key", if yes("pref.$key") { "1" } else { "0" }, label, 504, y + 4, 44, 28)
+}
+priv fn welcome() needs { Mac } {
+    let step = num("tourStep")
+    Mac.area(TOUR_W, TOUR_H)
+    draw("tourSky", "", "$step", if yes("lightDesktop") { "light" } else { "" }, 0, 0, TOUR_W, TOUR_H)
+    if step == 0 {
+        draw("demo", "", "home", "Clear Glass", 0, 54, TOUR_W, 235)
+        intro("Welcome to Blotch", "Hover at the top of your screen for music, files and widgets.", 316)
+        line("tourText", "Swipe left or right to switch pages. Use ↗ to detach a window.", 24, 387, TOUR_W - 48, 24)
+    } else if step == 1 {
+        let light = yes("lightDesktop")
+        draw("demo", "", if light { "bright" } else { "compact" }, get("style"), 0, 52, TOUR_W, 148)
+        draw("desktopSwitch", "lightDesktop", if light { "Preview a dark desktop" } else { "Preview a light desktop" },
+             if light { "moon.fill" } else { "sun.max.fill" }, 556, 64, 32, 32)
+        intro("Choose your look", "Adaptive uses dark text on light backgrounds. Always Dark keeps the glass dark.", 224)
+        let island = yes("island")
+        line("body", "Shape", 112, 312, 104, 34)
+        draw("well", "", "", "", 232, 312, 328, 34)
+        option("choose:notch", "Notch", !island, 235, 315, 161)
+        option("choose:island", "Dynamic Island", island, 396, 315, 161)
+        line("body", "Material", 112, 354, 104, 34)
+        material(232, 354)
+        line("body", "Glass contrast", 112, 396, 114, 34)
+        contrast(232, 396)
+    } else if step == 2 {
+        draw("demo", "", "compact", get("style"), 0, 52, TOUR_W, 124)
+        intro("Make room for song titles", "A shorter waveform leaves more space for the title. Try it in the preview.", 192)
+        line("body", "Waveform", 112, 278, 106, 58)
+        draw("well", "", "", "", 232, 278, 328, 58)
+        for i in 0..3 {
+            let choice = match i { 0 => "Dense", 1 => "Bars", _ => "Contour" }
+            draw("waveChoice", "waveStyle:$choice", choice, if choice == wave_style(get("pref.waveStyle")) { "selected" } else { "" },
+                 235 + 107 * i, 281, 107, 52)
+        }
+        line("body", "Width", 112, 346, 106, 34)
+        widths(232, 346)
+        tour_switch("waveform", "Use Mac audio for the live waveform", 392)
+        line("tourHint", "macOS may ask for System Audio access during playback. Audio is never saved.", 24, 428, TOUR_W - 48, 22)
+    } else if step == 3 {
+        draw("demo", "", "tray", "Clear Glass", 0, 56, TOUR_W, 216)
+        intro("Keep files close", "Drag files, links or text into the Tray, then drag them into another app.", 284)
+        card(108, 378, 456, 72)
+        tour_switch("clipboard", "Keep clipboard history", 380)
+        line("small", "Up to 50 items stay in memory until you quit. Turning it off clears them.", 124, 415, 424, 22)
+    } else {
+        for i in 0..6 {
+            let key = widget_id(i)
+            draw(if yes("pref.show$key") { "tourOn" } else { "tourOff" }, "toggle:show$key", widget_label(i), widget_icon(i),
+                 24 + 104 * i, 98, 104, 128)
+        }
+        intro("Pick your widgets", "Click a widget to show or hide it. You can change these later in Settings.", 246)
+        card(108, 342, 456, 86)
+        tour_switch("hover", "Open on hover", 346)
+        rule(124, 385, 424)
+        login_row(124, 389, 424)
+        line("tourHint", fallback(get("loginNote"), "Review optional access anytime in Settings → Permissions."), 22, 434, TOUR_W - 44, 22)
+    }
+    draw("tourProgress", "", "$step", "", 276, 20, 120, 20)
+    if step < TOUR_LAST { draw("tourSkip", "tour:skip", "Skip tour", "", TOUR_W - 94, 15, 76, 30) }
+    if step > 0 { draw("plain", "tour:back", "Back", "chevron.left", 22, 488, 88, 36) }
+    draw("tourPrimary", "tour:next", if step == TOUR_LAST { "Start using Blotch" } else if step == 0 { "Set up Blotch" } else { "Continue" },
+         "arrow.right", 232, 484, 208, 44)
+}
+priv fn login_row(x: u64, y: u64, w: u64) needs { Mac } {
+    line("body", "Open at login", x, y, w - 56, 36)
+    draw("switch", "launchAtLogin", if yes("login") { "1" } else { "0" }, "Open at login", x + w - 44, y + 4, 44, 28)
+}

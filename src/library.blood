@@ -1,0 +1,242 @@
+namespace notch
+
+// One browser for local tracks, catalog results, saved artists and the queue.
+priv fn shelf_tab(name: str, x: u64, w: u64, y: u64) needs { Mac } {
+    let selected = name == fallback(get("shelf"), "Songs")
+    draw(if selected { "selected" } else { "segment" }, "shelf:$name", name, "", x, y, w, 28)
+}
+priv fn showing_mix() -> bool needs { Mac } {
+    get("shelf") == "Songs" && !get("mixSeed").is_empty()
+}
+priv fn library_height() -> u64 needs { Mac } {
+    84 + list_height(num("rows.count")) + 26 * limit(num("headers"), 2) + if showing_mix() && num("rows.count") > 0 { 40u64 } else { 0u64 }
+}
+priv fn library(y: u64, body: u64) needs { Mac } {
+    let active = fallback(get("shelf"), "Songs")
+    let prompt = if active == "Liked" || active == "Queue" { "Search this collection" }
+                 else if !yes("pref.catalog") { "Search saved music" }
+                 else if active == "Artists" { "Search artists" }
+                 else if active == "Albums" { "Search albums or artists" }
+                 else { "Song, artist or album" }
+    draw("field", "musicSearch", prompt,
+         "", PAD, y, INNER - 100, CONTROL)
+    btn("musicSearch", "Search", "magnifyingglass", EDGE - 92, y, 92)
+    let tab = y + 44
+    shelf_tab("Songs", 20, 68, tab)
+    shelf_tab("Liked", 89, 64, tab)
+    shelf_tab("Artists", 154, 68, tab)
+    shelf_tab("Albums", 223, 76, tab)
+    shelf_tab("Queue", 300, 72, tab)
+    glyph("library:mix", "Shuffle saved songs", "shuffle", 380, tab - 2)
+    let n = num("rows.count")
+    if n == 0 {
+        let shelf = get("shelf")
+        let hint = match shelf {
+            "Artists" => "Follow an artist from a song’s menu.",
+            "Albums" => "Save an album from a song’s menu.",
+            "Liked" => "Tap a heart to save a song.",
+            "Queue" => if !get("mixRequest").is_empty() { "Finding similar songs…" } else if yes("radioError") { "No recommendations. Add a song to play next." } else { "Add songs with the plus button." },
+            _ => if yes("pref.catalog") { "Search YouTube Music or open audio files." } else { "Enable YouTube Music in Connections to search online." },
+        }
+        blank("music.note", fallback(get("resultNote"), hint), y + 84, body - 84)
+        return
+    }
+    let mix = showing_mix()
+    let offset = if mix { 124u64 } else { 84u64 }
+    if mix {
+        line("muted", "Related songs · $n", PAD, y + 84, 188, CONTROL)
+        btn("library:addMix", "Add mix to queue", "text.badge.plus", EDGE - 168, y + 84, 168)
+    }
+    list(PAD, y + offset, INNER, body - offset)
+    let headers = 0u64
+    for i in 0..n {
+        let root = "rows.$i"
+        let k = get("$root.group")
+        let collection = !k.is_empty()
+        let caption = get("$root.caption")
+        if !caption.is_empty() {
+            line("muted", caption, 8, i * ROW + headers, INNER - 16, 26)
+            headers += 26
+        }
+        let py = i * ROW + headers
+        let queue = get("shelf") == "Queue"
+        let row_w = INNER
+        draw("musicRow", "library:play:$i", get("$root.title"), get("$root.subtitle"),
+             0, py, row_w, ROW)
+        if collection {
+            let saved = yes("$root.saved")
+            let artist = k == "Artists"
+            let action = if artist { if saved { "Unfollow artist" } else { "Follow artist" } }
+                         else { if saved { "Remove album" } else { "Save album" } }
+            glyph("library:save:$i", action, if saved { "checkmark" } else { "plus" },
+                  INNER - 64, py + 12)
+        } else {
+            glyph("library:save:$i", if yes("$root.saved") { "Unlike" } else { "Like" },
+                 if yes("$root.saved") { "heart.fill" } else { "heart" }, INNER - 96, py + 12)
+            let queued = yes("$root.queued")
+            glyph(if queue { "library:remove:$i" } else { "library:add:$i" },
+                  if queue { "Remove from queue" } else if queued { "View queue" } else { "Add to queue" },
+                  if queue { "minus" } else if queued { "checkmark" } else { "plus" }, INNER - 64, py + 12)
+        }
+        glyph("library:options:$i", "More", "ellipsis", INNER - 32, py + 12)
+    }
+    end_list(n * ROW + headers)
+}
+
+// Embedded YouTube already occupies its own visible area. An external
+// preview sits above the transport and never takes over playback.
+priv fn reveal_action(video: bool, embedded: bool, matched: bool, lyrics: bool) -> str {
+    if lyrics { return "lyrics" }
+    if video && !embedded { return "video" }
+    if embedded && !matched { return "" }
+    "lyrics"
+}
+test "video opens before optional lyrics, audio keeps its lyric sheet" {
+    assert reveal_action(true, false, false, false) == "video"
+    assert reveal_action(true, false, true, false) == "video"
+    assert reveal_action(true, true, false, false) == ""
+    assert reveal_action(true, true, true, false) == "lyrics"
+    assert reveal_action(false, false, false, false) == "lyrics"
+    assert reveal_action(true, false, true, true) == "lyrics"
+}
+// A single transport stays available as the cover expands or folds into the lyrics header.
+priv fn song_player() needs { Mac } {
+    let words = yes("lyricsOpen")
+    let big = !words && yes("coverOpen")
+    let tall = words || big
+    let height = if tall { num("songHeight") } else { 190u64 }
+    let warning = get("warning")
+    Mac.area(PANEL, height + if warning.is_empty() { 0u64 } else { 40u64 })
+    let full = big && yes("pref.fullArtwork")
+    if words || full { draw("palette", "palette", "", "", 0, 0, PANEL, height) }
+    let title = get("music.title")
+    let artist = fallback(get("music.artist"), get("music.app"))
+    let playing = yes("music.playing")
+    let side = if full { PANEL } else if big { height - 228 } else if words { 56u64 } else { 72u64 }
+    let x = if big { (PANEL - side) / 2 } else { PAD }
+    let tx = if full { 60u64 } else if big { PAD } else { PAD + side + 14 }
+    let y = if full { height - 226 } else if big { height - 196 } else if words { 26u64 } else { 30u64 }
+    draw("art", "cover", if big { "Collapse artwork" } else { "Expand artwork" }, if full { "bleed" } else { "" },
+        x, if full { 0u64 } else if tall { 20u64 } else { 16u64 }, side, if full { height - 184 } else { side })
+    let text_w = if full { PANEL - tx * 2 } else { (if tall { 308u64 } else { 276u64 }) - tx }
+    line("title", fallback(title, "Nothing playing"), tx, y, text_w, 24)
+    line("muted", fallback(get("music.playbackHint"), fallback(artist, "Search or open a file")), tx, y + 24, text_w, 20)
+    if !title.is_empty() {
+        glyph("like", if yes("music.liked") { "Unlike" } else { "Like" },
+            if yes("music.liked") { "heart.fill" } else { "heart" }, if full { 200u64 } else if tall { 316u64 } else { 284u64 }, if full { height - 174 } else { y + 6 })
+    }
+    glyph("more", "More", "ellipsis", if full { 319u64 } else { 348u64 }, if full { height - 66 } else { y + 6 })
+    glyph("close", "Close", "xmark", if full { 388u64 } else { 380u64 }, if full { 12u64 } else { y + 6 })
+    if words {
+        draw("lyrics", "", get("lyricNote"), "", 24, 94, 384, height - 298)
+        glyph("lyricFile", "Open lyric file", "folder", PAD, height - 196)
+        glyph("lyricSearch", "Find lyrics on LRCLIB", "text.magnifyingglass", 380, height - 196)
+    }
+    let scrub = if tall { height - 144 } else { 94u64 }
+    let time_y = if tall { scrub + 18 } else { scrub }
+    let track = if tall { PAD } else { 72u64 }
+    draw("seek", "", "", "", track, scrub, PANEL - 2 * track, 20)
+    line("elapsed", duration(num("music.elapsed")), PAD, time_y, 48, 20)
+    line("duration", if num("music.duration") > 0 { duration(num("music.duration")) } else { "–:––" },
+         EDGE - 48, time_y, 48, 20)
+    let row = if full { height - 74 } else if tall { height - 106 } else { 122u64 }
+    if !command("prev").is_empty() && !title.is_empty() {
+        draw("skip", "prev", "Previous", if command("prev") == "18" { "gobackward" } else { "backward.fill" }, if full { 134u64 } else { 116u64 }, row + 4, 40, 40)
+    }
+    if !command("play").is_empty() {
+        draw("transport", if title.is_empty() { "openAudio" } else { "play" },
+            if playing { "Pause" } else { "Play" }, if playing { "pause.fill" } else { "play.fill" }, 192, row, 48, 48)
+    }
+    if !command("next").is_empty() && !title.is_empty() {
+        draw("skip", "next", "Next", if command("next") == "17" { "goforward" } else { "forward.fill" }, if full { 258u64 } else { 276u64 }, row + 4, 40, 40)
+    }
+    let bottom = if tall && !full { height - 48 } else { row + 8 }
+    glyph("lyrics", if words { "Hide lyrics" } else { "Show lyrics" },
+        if words { "quote.bubble.fill" } else { "quote.bubble" }, 24, bottom)
+    glyph("find:youtube", "Search music", "magnifyingglass", if full { 81u64 } else if tall { 200u64 } else { 316u64 }, if tall { bottom } else { y + 6 })
+    glyph("library:queue", "Queue", "list.bullet", 376, bottom)
+    draw("grip", "pullSong", if tall { "Collapse player" } else { "Expand player" }, "", 148, 0, 136, 16)
+    if !warning.is_empty() { draw("warning", "dismiss", warning, "", PAD, height - 8, INNER, CONTROL) }
+}
+
+priv fn mini_player() needs { Mac } {
+    let playing = yes("music.playing")
+    let preview = yes("videoOpen")
+    let video = yes("music.isVideo") || preview
+    if !video && (!yes("music.embedded") || yes("music.musicPage")) { song_player(); return }
+    let embedded = yes("music.embedded")
+    let matched = yes("lyricsMatched")
+    let tall = yes("lyricsOpen") && (!video || matched)
+    let action = if !video { "lyrics" } else { reveal_action(video, embedded, matched, tall) }
+    let video_h = if preview { 241u64 } else { 0u64 }
+    let words_h = if tall { 184u64 } else { 0u64 }
+    let offset = video_h + words_h
+    let y = offset + 18
+    let warning = get("warning")
+    Mac.area(PANEL, 190 + offset + if warning.is_empty() { 0u64 } else { 40u64 })
+    let still = yes("videoStill")
+    let artwork = still || get("music.frameID").is_empty()
+    let video_label = if still { "Collapse artwork" } else if preview { "Hide video" }
+        else if artwork { "Expand artwork" } else { "Show video" }
+    if !action.is_empty() {
+        let hint = if action == "video" { video_label.clone() } else if tall { "Collapse lyrics" } else { "Pull up for lyrics" }
+        draw("grip", action, hint, "", 148, 0, 136, 16)
+    }
+    if still { draw("art", "video", "Collapse artwork", "poster", PAD, 18, INNER, 221) }
+    else if preview { draw("video", "", "", "", PAD, 18, INNER, 221) }
+    if tall {
+        line("heading", "Lyrics", PAD, video_h + 16, 116, 32)
+        glyph("lyricFile", "Open an LRC or text file", "folder", 312, video_h + 16)
+        glyph("lyricSearch", "Find lyrics on LRCLIB", "magnifyingglass", 344, video_h + 16)
+        glyph("lyrics", "Collapse lyrics", "chevron.down", 380, video_h + 16)
+        draw("lyrics", "", get("lyricNote"), "", PAD, video_h + 56, INNER, words_h - 60)
+        rule(PAD, offset + 2, INNER)
+    }
+    // The live image is already visible. Give its title the thumbnail space.
+    if !preview { draw("art", "openSource", "Show source", "", PAD, y, 46, 46) }
+    let text_x = if preview { PAD } else { 78u64 }
+    let title = get("music.title")
+    let artist = fallback(get("music.artist"), get("music.app"))
+    line("title", fallback(title, "Nothing playing"), text_x, y, 280 - text_x, 24)
+    line("muted", fallback(get("music.playbackHint"), fallback(artist, "Search or open a file")), text_x, y + 24, 280 - text_x, 20)
+    if !title.is_empty() {
+        glyph("like", if yes("music.liked") { "Unlike" } else { "Like" },
+            if yes("music.liked") { "heart.fill" } else { "heart" }, 284, y + 7)
+    }
+    glyph("find:youtube", "Search music", "magnifyingglass", 316, y + 7)
+    glyph("more", "More", "ellipsis", 348, y + 7)
+    glyph("close", "Close", "xmark", 380, y + 7)
+    draw("seek", "", "", "", PAD, y + 55, INNER, 20)
+    line("elapsed", duration(num("music.elapsed")), PAD, y + 75, 90, 20)
+    line("duration", if num("music.duration") > 0 { duration(num("music.duration")) } else { "–:––" },
+         EDGE - 90, y + 75, 90, 20)
+    let row = y + 106
+    let bare = embedded && video && !matched
+    if video && !embedded {
+        glyph("video", video_label, if still { "arrow.down.right.and.arrow.up.left" }
+            else if preview { "play.rectangle.fill" } else if artwork { "arrow.up.left.and.arrow.down.right" }
+            else { "play.rectangle" }, 32, row + 6)
+    } else if !bare {
+        glyph("lyrics", if tall { "Hide lyrics" } else { "Show lyrics" },
+              if tall { "quote.bubble.fill" } else { "quote.bubble" }, 32, row + 6)
+    }
+    if video && !embedded && matched {
+        glyph("lyrics", if tall { "Hide lyrics" } else { "Show lyrics" },
+              if tall { "quote.bubble.fill" } else { "quote.bubble" }, 80, row + 6)
+    } else if !bare {
+        glyph("openAudio", "Open audio files", "folder", 80, row + 6)
+    }
+    if !command("prev").is_empty() && !title.is_empty() {
+        draw("skip", "prev", "Previous", if command("prev") == "18" { "gobackward" } else { "backward.end.fill" }, 135, row + 2, 40, 40)
+    }
+    if !command("play").is_empty() {
+        draw("transport", if title.is_empty() { "openAudio" } else { "play" },
+            if playing { "Pause" } else { "Play" }, if playing { "pause.fill" } else { "play.fill" }, 192, row - 2, 48, 48)
+    }
+    if !command("next").is_empty() && !title.is_empty() {
+        draw("skip", "next", "Next", if command("next") == "17" { "goforward" } else { "forward.end.fill" }, 257, row + 2, 40, 40)
+    }
+    glyph("library:liked", "Liked songs", "heart.text.square", if bare { 32u64 } else { 320u64 }, row + 6)
+    glyph("library:queue", "Queue", "list.bullet", 368, row + 6)
+    if !warning.is_empty() { draw("warning", "dismiss", warning, "", PAD, 182 + offset, INNER, CONTROL) }
+}

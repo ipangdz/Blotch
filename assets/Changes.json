@@ -1,0 +1,42 @@
+[
+  {
+    "version": "0.6.1",
+    "notes": [
+      "Skip the tour from the upper right on any setup page.",
+      "Press Escape to clear a Settings search without closing the window.",
+      "Install a smaller app with the test tools removed."
+    ]
+  },
+  {
+    "version": "0.6.0",
+    "notes": [
+      "See the panel and pick widgets in the new welcome tour.",
+      "Shorten the waveform to fit more of the song title.",
+      "Keep glass dark or let it adjust to the background."
+    ]
+  },
+  {
+    "version": "0.5.8",
+    "notes": [
+      "Release the web player when a session ends.",
+      "Reduce work when playback is idle.",
+      "Refresh the panel only when content changes."
+    ]
+  },
+  {
+    "version": "0.5.7",
+    "notes": [
+      "Agent connections now start off.",
+      "Choose a window or the panel for your shortcuts.",
+      "Press a shortcut again to close the window."
+    ]
+  },
+  {
+    "version": "0.5.6",
+    "notes": [
+      "Pick Soft or Fully Round controls.",
+      "Match the search fields and menus to that choice.",
+      "Keep larger artwork in its original shape."
+    ]
+  }
+]

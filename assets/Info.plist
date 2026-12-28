@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Blotch</string>
+<key>CFBundleDisplayName</key><string>Blotch</string>
+<key>CFBundleIdentifier</key><string>dev.blotch.app</string>
+<key>CFBundleExecutable</key><string>Blotch</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>Blotch</string>
+<key>CFBundleVersion</key><string>25</string>
+<key>CFBundleShortVersionString</key><string>0.6.1</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Blotch checks paired devices for connection alerts when you enable them.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Blotch uses Mac output levels to show a live waveform. Audio is never saved or sent.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Show active downloads in the island when you enable Downloads.</string>
+</dict></plist>

@@ -1,0 +1,37 @@
+Blotch    /    Connect an agent on this Mac
+
+Open Settings → Agents, turn on Local agent connection and leave Blotch open. “Listening on this Mac” means Blotch is ready. Each client needs its own setup. The two buttons in its row are independent. If you move Blotch, update the helper path in that client's settings.
+
+Questions
+
+1   Turn on Questions and approvals. Click Questions beside the client you use.
+2   Review the command and run it in Terminal. It registers the BlotchAgent helper as the local MCP server named blotch. If you already have a server with this name, check its path first.
+3   Reopen your client. Allow its use of ask_user when prompted. Try asking “Use blotch's ask_user tool to ask me to choose Slate or Linen. Reply with my selection.”
+4   Choose an option in Blotch or write a reply. Check that your client received your choice.
+
+Clients must call ask_user explicitly. Built-in questions can still appear in the client. Never send credentials through Blotch.
+
+Status and approvals
+
+1   Click Status & approvals or Status next to the client. Review the copied JSON and merge it into the file listed below. Keep existing entries, including other hooks for the same event.
+2   Reload your client. For Codex, open /hooks and review the helper path and events. A hook that you have not trusted can stay inactive.
+3   Start a new turn. Look for it in Agents. Turn on Finished turns if you want a notice when the turn ends.
+
+Codex              ~/.codex/hooks.json             Status and PermissionRequest
+Claude Code        ~/.claude/settings.json         Status and PermissionRequest
+Grok Build         ~/.grok/hooks/blotch.json       Status only
+Antigravity        ~/.gemini/config/hooks.json     Status only
+
+The running count comes from start and stop events. It can miss turns when Blotch was closed. Old entries expire after one hour. Turning off Questions and approvals leaves status updates on. Turn off Local agent connection to stop receiving all events.
+
+For a permission request, check the action and working folder. Choose Allow once, Deny or Decide in agent. If a request expires, the screen locks or the connection closes, Blotch sends no approval. Sensitive or oversized inputs stay with the client. A text reply cannot approve a command. Blotch does not read conversation history or change client settings.
+
+Client documentation
+
+https://developers.openai.com/codex/hooks/
+https://developers.openai.com/codex/mcp/
+https://code.claude.com/docs/en/hooks
+https://docs.grok.com/build/features/hooks
+https://docs.grok.com/build/agents-window/mcp
+https://antigravity.google/docs/hooks/
+https://antigravity.google/docs/mcp/?tab=cli

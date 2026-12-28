@@ -1,0 +1,11 @@
+.build/
+dist/
+.DS_Store
+src/.blood/
+.env
+.env.*
+*.p12
+*.p8
+*.pem
+*.key
+__pycache__/

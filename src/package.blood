@@ -1,0 +1,14 @@
+Package {
+    name: "blotch"
+    version: "0.6.1"
+    entry: "notch.main"
+    caps: [.Env, .Stdio]
+    ffi: Ffi {
+        symbols: ["an_*"]
+        macos: Link {
+            c_sources: ["Host.m", "Views.m", "Services.m", "Work.m", "Music.m", "LocalPlayer.m", "Waveform.m", "Browser.m", "Activities.m", "Library.m", "Lyrics.m", "YouTube.m", "MusicFilter.m", "Video.m", "Preferences.m", "PlayerMotion.m", "Welcome.m", "Updates.m"]
+            c_flags: ["-fobjc-arc", "-Os", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-deprecated-declarations"]
+            frameworks: ["Foundation", "AppKit", "QuartzCore", "CoreGraphics", "IOKit", "IOBluetooth", "CoreAudio", "ApplicationServices", "UniformTypeIdentifiers", "Accelerate", "ImageIO", "AVFoundation", "Network", "SystemConfiguration", "ScreenCaptureKit", "CoreMedia", "CoreBluetooth", "Carbon", "ServiceManagement"]
+        }
+    }
+}

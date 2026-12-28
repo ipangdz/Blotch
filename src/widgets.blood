@@ -1,0 +1,154 @@
+namespace notch
+
+const TILE: u64 = 92
+const FILE_H: u64 = 84
+const HALF: u64 = 192
+priv fn tray_height() -> u64 needs { Mac } {
+    let files = num("files.count")
+    if yes("pref.dense") { return 52 }
+    if files == 0 { return 104 }
+    if files <= 4 { FILE_H } else { 2 * FILE_H + GAP }
+}
+priv fn tray(y: u64, body: u64) needs { Mac } {
+    let n = num("files.count")
+    line("heading", "File Tray", PAD, y, 60, CONTROL)
+    line("small", if n == 1 { "1 item" } else { "$n items" }, PAD + 66, y, 116, CONTROL)
+    if n > 0 { draw("danger", "clearTray", "Clear", "", EDGE - 104, y, 64, CONTROL) }
+    draw("addTray", "add", "Add files", "plus", EDGE - CONTROL, y, CONTROL, CONTROL)
+    file_list(PAD, y + 40, INNER, body - 40, 4)
+}
+priv fn file_list(x: u64, y: u64, w: u64, h: u64, columns: u64) needs { Mac } {
+    let n = num("files.count")
+    let compact = columns == 4 && yes("pref.dense")
+    if n == 0 {
+        draw("drop", "add", "Drop files, links or text here", "tray", x, y, w, h)
+        return
+    }
+    let tile_h = if compact { 52u64 } else { FILE_H }
+    list(x, y, w, h)
+    for i in 0..n {
+        let fx = i % columns * (TILE + GAP)
+        let fy = i / columns * (tile_h + GAP)
+        draw("file", "file:$i", get("files.$i.name"), "", fx, fy, TILE, tile_h)
+        draw("remove", "remove:$i", "Remove from Tray", "xmark", fx + TILE - 22, fy + 2, 20, 20)
+    }
+    end_list((n + columns - 1) / columns * (tile_h + GAP) - GAP)
+}
+priv fn basket() needs { Mac } {
+    let w = 3 * TILE + 2 * GAP
+    Mac.area(w + PAD * 2, 56 + 2 * FILE_H + GAP + PAD)
+    let n = num("files.count")
+    line("heading", "File Tray", PAD, 12, 60, CONTROL)
+    line("small", if n == 1 { "1 item" } else { "$n items" }, PAD + 66, 12, 116, CONTROL)
+    draw("addTray", "add", "Add files", "plus", 248, 12, CONTROL, CONTROL)
+    glyph("close", "Close", "xmark", 280, 12)
+    file_list(PAD, 56, w, 2 * FILE_H + GAP, 3)
+}
+priv fn widget_id(i: u64) -> str {
+    match i { 0 => "Music", 1 => "Note", 2 => "Clock", 3 => "Clipboard", 4 => "Stats", _ => "Downloads" }
+}
+priv fn widget_label(i: u64) -> str {
+    match i { 0 => "Now Playing", 1 => "Quick Notes", 2 => "Pomodoro", 4 => "System", _ => widget_id(i) }
+}
+priv fn widget_icon(i: u64) -> str {
+    match i { 0 => "music.note", 1 => "square.and.pencil", 2 => "timer", 3 => "doc.on.clipboard", 4 => "chart.bar", _ => "arrow.down.circle" }
+}
+priv fn widget_height() -> u64 needs { Mac } {
+    let count = 0u64
+    for i in 0..6 {
+        let id = widget_id(i)
+        if yes("pref.show$id") { count += 1 }
+    }
+    if count == 0 { 80 } else { ((count + 2) / 3) * 96 - GAP }
+}
+priv fn widgets(y: u64) needs { Mac } {
+    let n = 0u64
+    for i in 0..6 {
+        let id = widget_id(i)
+        if !yes("pref.show$id") { continue }
+        let page_id = match i { 0 => "home", 1 => "note", 2 => "focus", 3 => "clips", 4 => "stats", _ => "downloads" }
+        let symbol = widget_icon(i)
+        draw("widget", "page:$page_id", widget_label(i), symbol, PAD + n % 3 * 132, y + n / 3 * 96, 128, 88)
+        n += 1
+    }
+    if n == 0 { btn("settings", "Choose widgets", "plus", 132, y + 24, 168) }
+}
+priv fn clips(y: u64, body: u64) needs { Mac } {
+    if !yes("pref.clipboard") {
+        line("heading", "Clipboard history is off", PAD, y + 4, INNER, 24)
+        line("muted", "Keep up to 50 items in memory until you quit.", PAD, y + 32, INNER, 20)
+        btn("toggle:clipboard", "Turn on", "doc.on.clipboard", PAD, y + 76, 116)
+        return
+    }
+    draw("field", "search", "Search clipboard", "", PAD, y, 274, CONTROL)
+    draw("picker", "clipFilter", fallback(get("clipType"), "All"), "chevron.down", 302, y, 110, CONTROL)
+    let n = num("clips.count")
+    if n == 0 { blank("doc.on.clipboard", "No matching items", y + CLIP_TOP, body - CLIP_TOP); return }
+    let pages = num("clipPages")
+    let footer = if pages > 1 { 40u64 } else { 0u64 }
+    list(PAD, y + CLIP_TOP, INNER, body - CLIP_TOP - footer)
+    for i in 0..n {
+        let id = get("clips.$i.id")
+        draw("clipRow", "clip:$id", get("clips.$i.text"), get("clips.$i.kind"), 0, i * CLIP_ROW, INNER, CLIP_ROW)
+    }
+    end_list(n * CLIP_ROW)
+    if pages > 1 {
+        let index = num("clipNumber")
+        let bottom = y + body - CONTROL
+        if index > 1 { glyph("clipPrev", "Previous page", "chevron.left", PAD, bottom) }
+        line("center", "$index of $pages", 148, bottom, 136, CONTROL)
+        if index < pages { glyph("clipNext", "Next page", "chevron.right", EDGE - CONTROL, bottom) }
+    }
+}
+priv fn focus(y: u64) needs { Mac } {
+    let n = num("remaining")
+    draw("clock", "", if n == 0 { "25:00" } else { duration(n) }, "", PAD, y, INNER, 68)
+    if n > 0 {
+        btn("stopClock", "Stop timer", "stop.fill", 144, y + 84, 144)
+    } else {
+        btn("focus", "Focus · 25 min", "play.fill", PAD, y + 84, HALF)
+        btn("break", "Break · 5 min", "cup.and.saucer", PAD + HALF + GAP, y + 84, HALF)
+        draw("field", "timer", "Minutes", "", PAD, y + 128, HALF, CONTROL)
+        btn("timer", "Start timer", "timer", PAD + HALF + GAP, y + 128, HALF)
+    }
+}
+priv fn stats(y: u64) needs { Mac } {
+    for i in 0..3 {
+        let x = PAD + (INNER + GAP) * i / 3
+        draw("gauge", "", get("stats.$i.name"), "$i", x, y, if i == 2 { 126u64 } else { 125u64 }, 88)
+    }
+    line("muted", get("systemInfo"), PAD, y + 96, INNER, 24)
+    let n = num("deviceLevels.count")
+    if n == 0 { return }
+    list(PAD, y + 128, INNER, stats_height(n) - 128)
+    for i in 0..n {
+        let x = (HALF + GAP) * (i % 2)
+        let w = if i + 1 == n && x == 0 { INNER } else { HALF }
+        draw("device", "", get("deviceLevels.$i.type"), "$i", x, i / 2 * DEVICE_ROW, w, DEVICE_ROW - GAP)
+    }
+    end_list((n + 1) / 2 * DEVICE_ROW - GAP)
+}
+priv fn downloads(y: u64, body: u64) needs { Mac } {
+    let n = num("downloads.count")
+    if !yes("pref.downloads") {
+        line("heading", "Download tracking is off", PAD, y + 4, INNER, 24)
+        line("muted", "Show active files from your Downloads folder.", PAD, y + 32, INNER, 20)
+        btn("toggle:downloads", "Turn on", "arrow.down.circle", PAD, y + 76, 116)
+        return
+    }
+    if n == 0 {
+        blank("arrow.down.circle", fallback(get("downloadNote"), "No downloads in progress"), y, body)
+        return
+    }
+    list(PAD, y, INNER, body)
+    for i in 0..n {
+        draw("downloadRow", "revealDownloads", get("downloads.$i.name"), get("downloads.$i.size"), 0, i * ROW, INNER, ROW)
+    }
+    end_list(n * ROW)
+}
+
+test "tray, basket and widget columns end on the grid" {
+    assert TILE * 4 + 3 * GAP == INNER
+    assert TILE * 3 + 2 * GAP == 292
+    assert HALF * 2 + GAP == INNER
+}

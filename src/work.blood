@@ -1,0 +1,96 @@
+namespace notch
+
+priv fn work_count() -> u64 needs { Mac } { num("agents.count") }
+
+priv fn work(y: u64, body: u64) needs { Mac } {
+    let n = num("working")
+    let m = num("asks")
+    let total = work_count()
+    line("muted", if yes("connected") { "$n running · $m waiting" } else { "Agent connection is off" }, PAD, y, 260, CONTROL)
+    btn("agentSettings", "Set up", "link", EDGE - 96, y, 96)
+    if total == 0 {
+        blank("terminal", "Connect a hook or MCP tool to see requests here.", y + 40, body - 40)
+        return
+    }
+    list(PAD, y + 40, INNER, body - 40)
+    for i in 0..total {
+        let root = "agents.$i"
+        let waiting = asking(get("$root.activity"), get("$root.processState"))
+        let id = get("$root.id")
+        let project = get("$root.project")
+        let agent = get("$root.runner")
+        draw(if waiting { "askRow" } else { "activeRow" }, if waiting { "session:$id" } else { "" },
+            get("$root.title"), if project.is_empty() { agent.clone() } else { "$project · $agent" }, 0, i * ROW, INNER, ROW)
+    }
+    end_list(total * ROW)
+}
+
+priv fn message_text() -> str needs { Mac } {
+    let heading = get("question.question")
+    let what = get("question.detail")
+    if what.is_empty() { heading.clone() } else { "$heading\n\n$what" }
+}
+// Round cumulative column edges so the last button ends on the content edge.
+priv fn permission_edge(column: u64, columns: u64) -> u64 {
+    (INNER + GAP) * column / columns
+}
+priv fn option_height(count: u64, permission: bool) -> u64 {
+    if count == 0 { return 0 }
+    let rows = if permission { (count + 2) / 3 } else { limit(count, 4) }
+    rows * (CONTROL + GAP) - GAP
+}
+priv fn visible_options() -> u64 needs { Mac } {
+    option_height(num("question.options.count"), yes("question.permission"))
+}
+priv fn conversation_height() -> u64 needs { Mac } {
+    let options = visible_options()
+    let text = limit(Mac.paragraph(message_text(), INNER), if options == 0 { 196u64 } else { 144u64 })
+    28 + text + if yes("question.permission") { 0u64 } else { 12 + CONTROL } +
+        if options == 0 { 0u64 } else { options + 12 }
+}
+priv fn conversation(y: u64, body: u64) needs { Mac } {
+    let p = get("selected.project")
+    let runner = get("selected.runner")
+    line("muted", if p.is_empty() { runner.clone() } else { "$p · $runner" }, PAD, y, INNER, 20)
+    let permission = yes("question.permission")
+    let options = visible_options()
+    let message_h = body - 28 - (if permission { 0u64 } else { 12 + CONTROL }) -
+        if options > 0 { options + 12 } else { 0u64 }
+    draw("detail", "", message_text(), "", PAD, y + 28, INNER, message_h)
+    if options > 0 {
+        let amount = num("question.options.count")
+        let top = y + 28 + message_h + 12
+        if !permission { list(PAD, top, INNER, options) }
+        for i in 0..amount {
+            let root = "question.options.$i"
+            let id = get("$root.key")
+            let label = get("$root.label")
+            if permission {
+                let column = i % 3
+                let columns = limit(amount - (i - column), 3)
+                let left = permission_edge(column, columns)
+                let width = permission_edge(column + 1, columns) - left - GAP
+                let icon = match id { "allow" => "checkmark", "deny" => "xmark", _ => "" }
+                draw("permission", "answer:$id", label, icon, PAD + left, top + i / 3 * (CONTROL + GAP), width, CONTROL)
+            } else {
+                draw("choice", "answer:$id", label, "arrow.turn.down.right", 0, i * (CONTROL + GAP), INNER, CONTROL)
+            }
+        }
+        if !permission { end_list(amount * (CONTROL + GAP) - GAP) }
+    }
+    if !permission && !yes("secureCard") {
+        let bottom = y + body - CONTROL
+        draw("field", "send", "Your answer", "", PAD, bottom, INNER - 84, CONTROL)
+        btn("send", "Send", "arrow.up", EDGE - 76, bottom, 76)
+    }
+}
+
+test "permissions share a row and questions keep their own rows" {
+    assert option_height(0, true) == 0
+    assert option_height(2, true) == CONTROL
+    assert option_height(3, true) == CONTROL
+    assert option_height(2, false) == 2 * CONTROL + GAP
+    assert option_height(8, false) == 4 * CONTROL + 3 * GAP
+    assert permission_edge(2, 2) - GAP == INNER
+    assert permission_edge(3, 3) - GAP == INNER
+}

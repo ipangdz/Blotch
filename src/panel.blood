@@ -1,0 +1,308 @@
+namespace notch
+
+// All window measurements are AppKit points. One grid for the four pages,
+// their drill-downs and the separate player window.
+const PANEL: u64 = 432
+const PAD: u64 = 20
+const INNER: u64 = PANEL - PAD * 2
+const EDGE: u64 = PANEL - PAD
+const GAP: u64 = 8
+const CONTROL: u64 = 32
+const HEADER: u64 = 60
+const ROW: u64 = 56
+const CLIP_ROW: u64 = 38
+const CLIP_TOP: u64 = CONTROL + GAP
+const DEVICE_ROW: u64 = 56
+const COVER: u64 = 112
+const TRACK_X: u64 = PAD + COVER + 2 * GAP
+const TRACK_W: u64 = EDGE - TRACK_X
+
+priv fn draw(style: str, act: str, title: str, symbol: str, x: u64, y: u64, w: u64, h: u64) needs { Mac } {
+    let _ = Mac.draw(style, act, title, symbol, x, y, w, h)
+}
+priv fn line(style: str, title: str, x: u64, y: u64, w: u64, h: u64) needs { Mac } {
+    draw(style, "", title, "", x, y, w, h)
+}
+priv fn rule(x: u64, y: u64, w: u64) needs { Mac } {
+    draw("rule", "", "", "", x, y, w, 1)
+}
+priv fn btn(act: str, title: str, symbol: str, x: u64, y: u64, w: u64) needs { Mac } {
+    draw("button", act, title, symbol, x, y, w, CONTROL)
+}
+priv fn glyph(act: str, hint: str, symbol: str, x: u64, y: u64) needs { Mac } {
+    draw("icon", act, hint, symbol, x, y, CONTROL, CONTROL)
+}
+priv fn card(x: u64, y: u64, w: u64, h: u64) needs { Mac } {
+    draw("card", "", "", "", x, y, w, h)
+}
+priv fn list(x: u64, y: u64, w: u64, h: u64) needs { Mac } {
+    draw("list", "", "", "", x, y, w, h)
+}
+priv fn end_list(height: u64) needs { Mac } { draw("end", "", "", "", 0, 0, 0, height) }
+priv fn limit(n: u64, maximum: u64) -> u64 { if n > maximum { maximum } else { n } }
+priv fn list_height(n: u64) -> u64 { if n == 0 { 96 } else { limit(n, 4) * ROW } }
+priv fn clip_height(n: u64) -> u64 {
+    CLIP_TOP + if n == 0 { 96u64 } else { limit(n, 4) * CLIP_ROW }
+}
+priv fn stats_height(n: u64) -> u64 { 120 + limit((n + 1) / 2, 3) * DEVICE_ROW }
+priv fn blank(icon: str, text: str, y: u64, h: u64) needs { Mac } {
+    draw("empty", "", text, icon, PAD, y, INNER, h)
+}
+
+priv fn compact_cover(x: u64, y: u64) needs { Mac } {
+    draw("art", "", "", if yes("pref.roundCorners") { "circle" } else { "" }, x, y, 22, 22)
+}
+
+priv fn compact() needs { Mac } {
+    let island = yes("island")
+    let gap = if island || yes("cameraFree") { 0u64 } else { num("camera") }
+    let notice = get("notice")
+    let media = !get("music.title").is_empty()
+    let count = num("working")
+    let asks = num("asks")
+    let clock = num("remaining")
+    let files = num("downloads.count")
+    let h = if island { 36u64 } else { num("bar") }
+    let y = (h - 24) / 2
+    if !notice.is_empty() {
+        let w = if gap > 0 { 320 + gap } else if num("noticeKind") == 3 && notice.len() < 20 { 200u64 } else { 288u64 }
+        Mac.area(w, h)
+        if num("noticeKind") == 0 && media && notice == get("music.title") {
+            compact_cover(10, y + 1)
+        } else {
+            let icon = get("noticeIcon")
+            let style = notice_style(num("noticeKind"), icon, num("batteryLevel"))
+            draw(style, "", "", icon, 10, y, 24, 24)
+        }
+        let meter = get("noticeIcon") == "speaker.wave.2.fill" || get("noticeIcon") == "sun.max.fill"
+        if meter {
+            let pos = if gap > 0 { gap + 168 } else { 40u64 }
+            if gap > 0 { line("body", get("noticeHead"), 40, y, 112, 24) }
+            draw("hudLevel", "", notice, "", pos, y, w - pos - 32, 24)
+        } else if gap > 0 {
+            line("body", fallback(get("noticeHead"), "Blotch"), 40, y, 112, 24)
+            line("small", notice, gap + 168, y, 124, 24)
+        } else { line("body", notice, 40, y, w - 72, 24) }
+        draw("symbol", "", "", "chevron.right", w - 28, y, 16, 24)
+        return
+    }
+    let recording = !get("recordTime").is_empty()
+    let status = if asks > 0 { "$asks waiting" } else if recording { get("recordTime") } else if clock > 0 { duration(clock) }
+        else if files > 0 { if files == 1 { "1 download" } else { "$files downloads" } }
+        else if count > 0 { "$count active" } else { "" }
+    let active = !status.is_empty()
+    let counter = if asks == 0 && (recording || clock > 0) { "activityTime" } else { "" }
+    let playing = media && yes("music.playing")
+    let wave = playing || yes("audioRunning")
+    let switching = yes("switchingMedia")
+    // Give the live signal its own right column, outside the camera cutout.
+    if !active && !media && !wave && !switching {
+        if yes("pref.hideIdleIcon") { put("hideEmpty", "1") }
+        let idle_width = if gap > 0 { gap + 72 } else { 44u64 }
+        Mac.area(idle_width, h)
+        draw("mark", "", "", "", if gap > 0 { 8u64 } else { 12u64 }, y + 2, 20, 20)
+        return
+    }
+    // Keep words clear of the camera and yield to live activities.
+    if yes("karaokeOpen") && yes("timedLyrics") && !active && media {
+        let top = if gap > 0 { h } else { 0u64 }
+        // Three 22 pt lines, with 3 pt of leading at the top and bottom.
+        let lines = 3u64 * 22
+        let side = lines - 6
+        let text_x = 14 + side + 12
+        Mac.area(text_x + 266 + 16, top + lines + 12)
+        draw("art", "", "", "", 14, top + 9, side, side)
+        draw("lyrics", "", "", "", text_x, top + 6, 266, lines)
+        return
+    }
+    let extra = if wave || switching { 44u64 } else { 0u64 }
+    let width = if gap > 0 { gap + 232 + 2 * extra } else if island {
+        extra + (if active { 164u64 } else if media || switching { 196u64 } else { 68u64 })
+    } else { extra + (if active && (media || switching) { 296u64 } else { 232u64 }) }
+    let signal = wave_width(get("pref.waveWidth"))
+    let gain = if wave && !recording { 46 - signal } else { 0u64 }
+    let reserve = if wave { 32 - gain } else { extra }
+    // A physical cutout separates the columns. Extend the left wing by
+    // exactly the space freed on the right, keeping the camera clear.
+    if gap > 0 && !active && gain > 0 { put("cameraShift", "$gain") }
+    Mac.area(width, h)
+    if media || wave || switching {
+        compact_cover(8, y + 1)
+    } else if active {
+        let activity = if recording && asks == 0 { "record.circle" } else if clock > 0 && asks == 0 { "timer" }
+            else if files > 0 && asks == 0 { "arrow.down.circle" } else { "terminal" }
+        draw(if asks > 0 { "askSymbol" } else if recording { "criticalSymbol" } else { "activeSymbol" }, "", "", activity, 8, y + 1, 22, 22)
+    } else { draw("mark", "", "", "", 11, y + 2, 20, 20) }
+    let track_label = if playing && yes("pref.lyricStrip") { fallback(get("lyricStrip"), get("music.title")) } else { get("music.title") }
+    if gap > 0 || !island {
+        let label = if media { track_label.clone() } else if wave || switching { "Audio" } else { "Blotch" }
+        // On a flat screen the title ends at the next visible control. A
+        // physical camera still splits the panel into two equal wings.
+        let right = if active { width - reserve - 108 } else if wave { width - 60 + gain } else { width - 32 }
+        let title_w = if gap > 0 { 68 + extra + if active { 0u64 } else { gain } } else { right - 48 }
+        line("body", label, 40, y, title_w, 24)
+        if active {
+            draw(if asks > 0 { "waiting" } else { "right" }, counter, status, "", right, y, 68, 24)
+        }
+    } else if active || media || switching {
+        draw(if asks > 0 { "waitingCenter" } else { "center" }, counter,
+             if active { status } else if switching { "…" } else { track_label.clone() }, "", 38, y, if wave { width - 106 + gain } else { width - 76 }, 24)
+    }
+    if recording && asks == 0 {
+        draw("icon", "record", "Stop recording", "stop.circle.fill", width - 34, y, 24, 24)
+    } else if wave {
+        let fallback_icon = if playing { "play.fill" } else if media { "pause.fill" } else { "circle.fill" }
+        draw("wave", "", wave_style(get("pref.waveStyle")), fallback_icon, width - 14 - signal, y + 1, signal, 22)
+    } else {
+        let icon = if asks > 0 { "bell.fill" } else if clock > 0 { "timer" } else if files > 0 { "arrow.down.circle" }
+            else if media { "pause.fill" } else if count > 0 { "terminal" } else { "circle.fill" }
+        let style = if asks > 0 { "askSymbol" } else if active && icon != "pause.fill" { "activeSymbol" } else { "symbol" }
+        draw(style, "", "", icon, width - 32, y, 22, 24)
+    }
+}
+
+priv fn nav(current: str, target: str, name: str, x: u64, y: u64, w: u64) needs { Mac } {
+    let marker = if target == "work" && num("asks") > 0 { "waiting" }
+        else if target == "work" && num("working") > 0 { "working" } else { "" }
+    draw(if current == target { "navOn" } else { "nav" }, "page:$target", name, marker, x, y, w, 40)
+}
+priv fn chrome(name: str, inset: u64) needs { Mac } {
+    let y = inset + 8
+    let root = name == "home" || name == "tray" || name == "widgets" || name == "work"
+    let extra = if name == "note" { num("noteExtraW") } else { 0u64 }
+    rule(PAD, inset + 48, INNER + extra)
+    if root {
+        draw("homeMark", "page:home", "Now Playing", "", 10, y, 36, 40)
+        nav(name, "tray", "Tray", 52, y, 50)
+        nav(name, "widgets", "Widgets", 106, y, 74)
+        if yes("pref.agentOptIn") { nav(name, "work", "Agents", 188, y, 82) }
+    } else {
+        glyph("back", "Go back", "chevron.left", 8, y + 4)
+        let label = match name {
+            "note" => "Quick Notes",
+            "focus" => "Focus", "conversation" => fallback(get("selected.title"), "Session"),
+            "clips" => "Clipboard", "stats" => "System",
+            "downloads" => "Downloads", _ => "Blotch",
+        }
+        line("heading", if name == "find" { "Music" } else { label }, 48, y, 262, 40)
+    }
+    let panel = get("kind") == "panel"
+    let right = 320u64 + extra
+    if name == "home" {
+        glyph("find:youtube", "Search music", "magnifyingglass", 288, y + 4)
+        if panel { glyph("popout", "Detach player", "arrow.up.right", right, y + 4) }
+    }
+    else if name == "tray" { glyph("basket", "Detach", "arrow.up.right", right, y + 4) }
+    else if name == "conversation" { glyph("inspectAgain", "Refresh", "arrow.clockwise", right, y + 4) }
+    else if name == "downloads" { glyph("revealDownloads", "Open Downloads", "folder", right, y + 4) }
+    else if panel { glyph("popout", "Detach", "arrow.up.right", right, y + 4) }
+    glyph("more", "More actions", "ellipsis", right + CONTROL, y + 4)
+    glyph("close", "Close", "xmark", right + CONTROL * 2, y + 4)
+}
+
+priv fn body_height(name: str) -> u64 needs { Mac } {
+    match name {
+        "work" => 40 + list_height(work_count()),
+        "clips" => if yes("pref.clipboard") { clip_height(num("clips.count")) + if num("clipPages") > 1 { 40u64 } else { 0u64 } } else { 116u64 },
+        "conversation" => conversation_height(),
+        "tray" => 40 + tray_height(),
+        "note" => 184u64 + num("noteExtraH"),
+        "widgets" => widget_height(),
+        "stats" => stats_height(num("deviceLevels.count")),
+        "focus" => if num("remaining") > 0 { 128u64 } else { 160u64 },
+        "downloads" => if yes("pref.downloads") { list_height(num("downloads.count")) } else { 112u64 },
+        "find" => library_height(),
+        "home" => if yes("karaokeOpen") && !get("music.title").is_empty() { COVER + 222 } else { COVER },
+        _ => COVER,
+    }
+}
+priv fn expanded() needs { Mac } {
+    let name = get("page")
+    if get("kind") == "detail" && name == "home" { mini_player(); return }
+    let body = body_height(name)
+    let inset = num("inset")
+    let y = inset + HEADER + num("inlineHeight")
+    let warning = !get("warning").is_empty()
+    let width = PANEL + if name == "note" { num("noteExtraW") } else { 0u64 }
+    Mac.area(width, y + body + PAD + if warning { 40u64 } else { 0u64 })
+    chrome(name, inset)
+    match name {
+        "tray" => tray(y, body),
+        "work" => work(y, body),
+        "conversation" => conversation(y, body),
+        "widgets" => widgets(y),
+        "clips" => clips(y, body),
+        "note" => draw("editor", "note", get("pref.note"), "", 0, y - 11, width, body + 31),
+        "focus" => focus(y),
+        "stats" => stats(y),
+        "downloads" => downloads(y, body),
+        "find" => library(y, body),
+        _ => home(y),
+    }
+    if warning { draw("warning", "dismiss", get("warning"), "", PAD, y + body + GAP, INNER, CONTROL) }
+}
+
+priv fn home(y: u64) needs { Mac } {
+    if get("music.title").is_empty() {
+        draw("placeholder", "", "", "music.note", PAD, y, COVER, COVER)
+        line("title", "Nothing playing", TRACK_X, y + 4, TRACK_W, 24)
+        line("muted", "Play audio on this Mac or open a file.", TRACK_X, y + 30, TRACK_W, 20)
+        btn("openAudio", "Open audio", "folder", TRACK_X, y + 68, 124)
+        btn("library:liked", "Liked Songs", "heart", TRACK_X + 132, y + 68, 132)
+        return
+    }
+    let playing = yes("music.playing")
+    let artist = get("music.artist")
+    let app = fallback(get("music.app"), "This Mac")
+    draw("art", "openSource", "Show source", "", PAD, y, COVER, COVER)
+    let words = !yes("music.isVideo") || yes("lyricsMatched")
+    let switching = yes("canSwitch")
+    line("title", get("music.title"), TRACK_X, y, if words { TRACK_W - 68 } else { TRACK_W - 36 }, 24)
+    if words {
+        glyph("karaoke", if yes("karaokeOpen") { "Hide lyrics" } else { "Show lyrics" },
+              if yes("karaokeOpen") { "quote.bubble.fill" } else { "quote.bubble" }, 352, y - 4)
+    }
+    let source_label = fallback(get("music.playbackHint"), if artist.is_empty() { app } else { "$artist · $app" })
+    let label_width = if switching { limit(Mac.text_width(source_label), TRACK_W - 32) } else { TRACK_W }
+    line("muted", source_label, TRACK_X, y + 24, label_width, 20)
+    if switching { draw("icon", "switchSource", "Switch audio source", "chevron.right", TRACK_X + label_width + 2, y + 21, 28, 26) }
+    if yes("karaokeOpen") {
+        rule(PAD, y + COVER + 14, INNER)
+        draw("lyrics", "", get("lyricNote"), "", PAD, y + COVER + 24, INNER, 160)
+        glyph("lyricFile", "Open lyric file", "folder", PAD - 6, y + COVER + 190)
+        glyph("lyricSearch", "Find lyrics on LRCLIB", "text.magnifyingglass", EDGE - 26, y + COVER + 190)
+    }
+    glyph("like", if yes("music.liked") { "Remove from Liked Songs" } else { "Add to Liked Songs" },
+        if yes("music.liked") { "heart.fill" } else { "heart" }, 384, y - 4)
+    draw("seek", "", "", "", TRACK_X, y + 48, TRACK_W, 20)
+    let py = y + 72
+    let center = TRACK_X + TRACK_W / 2
+    line("elapsed", duration(num("music.elapsed")), TRACK_X, py, 54, 40)
+    line("duration", if num("music.duration") > 0 { duration(num("music.duration")) } else { "–:––" }, EDGE - 54, py, 54, 40)
+    let prev_code = command("prev")
+    if !prev_code.is_empty() {
+        draw("skip", "prev", if prev_code == "18" { "Skip back" } else { "Previous" },
+            if prev_code == "18" { "gobackward" } else { "backward.fill" }, center - 72, py, 40, 40)
+    }
+    if !command("play").is_empty() {
+        draw("transport", "play", if playing { "Pause" } else { "Play" }, if playing { "pause.fill" } else { "play.fill" }, center - 20, py, 40, 40)
+    }
+    let next_code = command("next")
+    if !next_code.is_empty() {
+        draw("skip", "next", if next_code == "17" { "Skip forward" } else { "Next" },
+            if next_code == "17" { "goforward" } else { "forward.fill" }, center + 32, py, 40, 40)
+    }
+}
+
+test "player and its controls share the panel grid" {
+    assert PANEL == INNER + 2 * PAD
+    assert TRACK_X + TRACK_W == EDGE
+    assert TRACK_X - (PAD + COVER) == GAP * 2
+    assert list_height(1) == ROW
+    assert list_height(99) == 4 * ROW
+    assert clip_height(2) == 116
+    assert clip_height(5) == 192
+    assert stats_height(0) == 120
+    assert stats_height(1) == stats_height(2)
+    assert stats_height(7) == 288
+}

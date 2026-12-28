@@ -1,0 +1,219 @@
+namespace notch
+
+// AppKit calls back synchronously on the main thread. Values are copied over
+// the boundary. No AppKit object ever points into a Blood allocation.
+pub extern service Mac {
+    fn run() -> u8 = "an_run";
+    fn size(name: [u8]) -> u64 = "an_size";
+    fn read(mut output: [u8]) -> u64 = "an_read";
+    fn set(key: [u8], value: [u8]) -> u8 = "an_set";
+    fn perform(op: [u8], data: [u8]) -> u8 = "an_perform";
+    fn draw(kind: [u8], key: [u8], label: [u8], icon: [u8], x: u64, y: u64, w: u64, h: u64) -> u8 = "an_draw";
+    fn text_width(text: [u8]) -> u64 = "an_text_width";
+    fn paragraph(text: [u8], width: u64) -> u64 = "an_paragraph";
+    fn area(width: u64, height: u64) -> u8 = "an_area";
+}
+
+priv fn get(key: str) -> str needs { Mac } {
+    let n = Mac.size(key)
+    if n == 0 || n > 1048576 { return "" }
+    let b = std.bytes.Bytes.zeroed(n)
+    if Mac.read(mut b.slice_mut(0, n)) != n { return "" }
+    b.to_str() ?? ""
+}
+priv fn num(key: str) -> u64 needs { Mac } { std.num.parse_u64(get(key)) ?? 0 }
+priv fn yes(key: str) -> bool needs { Mac } { get(key) == "1" }
+priv fn put(key: str, value: str) needs { Mac } { let _ = Mac.set(key, value) }
+priv fn effect(op: str, value: str) needs { Mac } { let _ = Mac.perform(op, value) }
+priv fn fallback(s: str, other: str) -> str { if s.is_empty() { other.clone() } else { s.clone() } }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Mac } { Mac.run() }
+}
+
+@export("an_render")
+pub fn render() needs { Mac } {
+    let kind = get("kind")
+    if kind == "welcome" { welcome(); return }
+    if kind == "settings" { settings(); return }
+    if kind == "basket" { basket(); return }
+    if !yes("expanded") && kind == "panel" { compact(); return }
+    expanded()
+}
+
+@export("an_event")
+pub fn event() needs { Mac } {
+    let key = get("action")
+    let value = get("input")
+    route(key, value)
+}
+
+priv fn page(name: str) needs { Mac } {
+    put("expanded", "1")
+    put("page", if name == "work" && !yes("pref.agentOptIn") { "home" } else { name })
+    put("query", "")
+    put("warning", "")
+    if name == "stats" { effect("stats", "") }
+    effect("refresh", "")
+    if name == "find" { effect("focusSearch", "") }
+}
+
+priv fn select_agent(key: str) needs { Mac } {
+    if key.is_empty() { return }
+    put("agent", key)
+    put("page", "conversation")
+    put("expanded", "1")
+    put("warning", "")
+    effect("inspect", key)
+}
+
+priv fn toggle(name: str) needs { Mac } {
+    put("pref.$name", if yes("pref.$name") { "0" } else { "1" })
+    effect("changed", name)
+}
+
+// Keep the swipe loop in sync with the visible tabs.
+priv fn neighbour(name: str, forward: bool, agents: bool) -> str {
+    match name {
+        "home" => if forward { "tray" } else if agents { "work" } else { "widgets" },
+        "tray" => if forward { "widgets" } else { "home" },
+        "widgets" => if !forward { "tray" } else if agents { "work" } else { "home" },
+        "work" => if forward { "home" } else { "widgets" },
+        _ => "",
+    }
+}
+test "paging wraps in either direction and skips editors" {
+    assert neighbour("work", true, true) == "home"
+    assert neighbour("home", false, true) == "work"
+    assert neighbour(neighbour("tray", true, true), false, true) == "tray"
+    assert neighbour("widgets", true, false) == "home"
+    assert neighbour("home", false, false) == "widgets"
+    assert neighbour("note", true, true) == ""
+    assert neighbour("find", false, true) == ""
+}
+
+priv fn route(key: str, value: str) needs { Mac } {
+    if key == "swipe" {
+        let next_page = neighbour(get("page"), value == "next", yes("pref.agentOptIn"))
+        if !next_page.is_empty() && yes("expanded") && get("kind") == "panel" && !yes("editing") {
+            page(next_page)
+        }
+        return
+    }
+    if key == "find:youtube" { put("shelf", "Songs"); page("find"); return }
+    if key.starts_with("library:") || key.starts_with("shelf:") { effect("library", key); return }
+    if key.starts_with("page:") { page(key[5..key.len()].clone()); return }
+    if key.starts_with("toggle:") { toggle(key[7..key.len()].clone()); return }
+    if key.starts_with("setup:") { effect("copySetup", key[6..key.len()].clone()); return }
+    if key.starts_with("tour:") { tour_action(key); return }
+    if key.starts_with("width:") {
+        put("pref.waveWidth", key[6..key.len()].clone())
+        effect("changed", "waveWidth")
+        return
+    }
+    if key.starts_with("contrast:") {
+        put("pref.alwaysDark", if key == "contrast:dark" { "1" } else { "0" })
+        effect("changed", "alwaysDark")
+        return
+    }
+    if key == "lightDesktop" {
+        put("lightDesktop", if yes("lightDesktop") { "0" } else { "1" })
+        effect("refresh", "")
+        return
+    }
+    if key == "showChanges" {
+        put("showChanges", if yes("showChanges") { "0" } else { "1" })
+        put("releaseIndex", "0")
+        effect("refresh", "")
+        return
+    }
+    if key == "welcome" || key == "checkUpdate" || key == "launchAtLogin" || key == "autoUpdates" {
+        effect(key, "")
+        return
+    }
+    if key.starts_with("waveStyle:") {
+        put("pref.waveStyle", wave_style(key[10..key.len()].clone()))
+        effect("changed", "waveStyle")
+        return
+    }
+    if key.starts_with("session:") { select_agent(key[8..key.len()].clone()); return }
+    if key.starts_with("section:") || key.starts_with("access:") || key.starts_with("bind:") {
+        effect("preferences", key)
+        return
+    }
+    if key.starts_with("answer:") {
+        if !yes("sending") { effect("answer", key[7..key.len()].clone()) }
+        return
+    }
+    if key.starts_with("choose:") {
+        effect("choose", key[7..key.len()].clone())
+        return
+    }
+    if key.starts_with("clip:") { effect("paste", key[5..key.len()].clone()); return }
+    if key.starts_with("file:") { effect("file", key[5..key.len()].clone()); return }
+    if key.starts_with("remove:") { effect("remove", key[7..key.len()].clone()); return }
+    if key.starts_with("track:") { effect("track", key[6..key.len()].clone()); return }
+    match key {
+        "hover" => {
+            if yes("pref.hover") && !yes("expanded") {
+                if !get("noticeSession").is_empty() { select_agent(get("noticeSession")) }
+                else if !get("noticePage").is_empty() { page(get("noticePage")) }
+                else { page(get("pref.start")) }
+            }
+        },
+        "open" => {
+            if !get("noticeSession").is_empty() { select_agent(get("noticeSession")) }
+            else if !get("noticePage").is_empty() { page(get("noticePage")) }
+            else if num("asks") > 0 { page("work") }
+            else if !get("recordTime").is_empty() { page(get("pref.start")) }
+            else if num("remaining") > 0 { page("focus") }
+            else if num("downloads.count") > 0 { page("downloads") }
+            else if num("working") > 0 { page("work") }
+            else { page(get("pref.start")) }
+        },
+        "drag" => { if !yes("editing") { page("tray") } },
+        "leave" => {
+            if !yes("pinned") && !yes("editing") && !yes("sending") { effect("collapse", "") }
+        },
+        "dismiss" => { put("warning", ""); effect("refresh", "") },
+        "close" => effect("collapse", ""),
+        "pin" => { put("pinned", if yes("pinned") { "0" } else { "1" }); effect("refresh", "") },
+        "search" => {
+            put("query", value)
+            effect("filter", value)
+        },
+        "note" => put("pref.note", value),
+        "send" => {
+            if !value.trim().is_empty() && !yes("question.permission") && !yes("secureCard") {
+                effect("reply", value)
+            }
+        },
+        "agentSettings" => effect("agentSettings", ""),
+        "musicSearch" => {
+            if !value.trim().is_empty() { effect("catalogSearch", value.trim()) }
+            else { effect("focusSearch", "") }
+        },
+        "cover" | "pullSong" | "video" | "videoWindow" | "lyrics" | "lyricSearch" | "lyricFile" => effect(key, ""),
+        "prev" | "play" | "next" => {
+            let code = command(key)
+            if code.is_empty() { effect("error", "This player does not offer that control.") }
+            else { effect("media", code) }
+        },
+        "focus" | "break" | "timer" => {
+            let mins = if key == "focus" { 25u64 } else if key == "break" { 5u64 } else { std.num.parse_u64(value.trim()) ?? 0 }
+            if mins == 0 || mins > 1440 { effect("error", "Enter 1–1440 minutes."); return }
+            put("pref.clockKind", key)
+            effect("startClock", "${mins * 60}")
+        },
+        "back" => {
+            let previous = match get("page") {
+                "find" => "home", "conversation" => "work", _ => "widgets",
+            }
+            page(previous)
+        },
+        "clipFilter" | "clipPrev" | "clipNext" | "refreshAccess" | "settingsBack" | "settingsForward" | "more" | "record" | "agentHelp" | "settings" | "basket" | "popout" | "add" | "clearTray" | "clearClips" | "stopClock" |
+        "like" | "openAudio" | "revealDownloads" | "selectDisplay" | "connect" |
+        "inspectAgain" | "openSource" | "switchSource" | "karaoke" | "quit" => effect(key, ""),
+        _ => {},
+    }
+}

@@ -1,0 +1,264 @@
+namespace notch
+
+// Backdrop brightness is a percentage. Keep the current palette near the
+// midpoint so small changes in video or scrolling don't flip it repeatedly.
+@export("an_dark_ink")
+pub fn dark_ink(light: u64, previous: u64) -> u64 {
+    if light >= 56 { return 1 }
+    if light <= 44 { return 0 }
+    previous
+}
+
+// Ten tint steps protect secondary text on mid-gray Clear Glass. At either
+// extreme the original clear tint is enough. Ignore small luma fluctuations.
+@export("an_glass_tint")
+pub fn glass_tint(light: u64, ink: u64) -> u64 {
+    if ink == 1 {
+        if light >= 70 { return 0 }
+        if light <= 50 { return 10 }
+        return (71 - light) / 2
+    }
+    if light <= 22 { return 0 }
+    if light >= 52 { return 10 }
+    (light - 21) / 3
+}
+
+test "glass follows its own background and holds contrast through small changes" {
+    assert dark_ink(88, 0) == 1
+    assert dark_ink(100, 1) == 1
+    assert dark_ink(49, 1) == 1
+    assert dark_ink(51, 0) == 0
+    assert dark_ink(9, 1) == 0
+    assert glass_tint(10, 0) == 0 && glass_tint(90, 1) == 0
+    assert glass_tint(50, 0) >= 9 && glass_tint(50, 1) == 10
+}
+
+// Values cross the C boundary as fixed-width integers.
+@export("an_priority")
+pub fn priority(kind: u64) -> u64 {
+    match kind {
+        1 => 80, // a decision
+        2 => 60, // clock finished
+        3 => 50, // device HUD
+        4 => 40, // completed download or coding session
+        5 => 30, // progress
+        _ => 10, // player
+    }
+}
+
+priv fn source(web: u64, system: u64, local: u64) -> u64 {
+    // Paused sources score one. An active source scores its start time.
+    if web > 1 && web >= system && web >= local { return 1 }
+    if system > 1 && system >= local { return 2 }
+    if local > 1 { return 3 }
+    if web > 0 { return 1 }
+    if system > 0 { return 2 }
+    if local > 0 { return 3 }
+    0
+}
+
+// Once the song has its own window, keep active external media on the
+// panel even when the song resumes or advances to the next track.
+@export("an_panel_source")
+pub fn panel_source(web: u64, system: u64, local: u64, detached: u64) -> u64 {
+    if detached != 0 && (web > 1 || system > 1) { return source(web, system, 0) }
+    source(web, system, local)
+}
+
+test "detached music leaves the panel available to other players" {
+    assert panel_source(12, 0, 14, 1) == 1
+    assert panel_source(12, 13, 14, 1) == 2
+    assert panel_source(12, 13, 14, 0) == 3
+    assert panel_source(1, 1, 14, 1) == 3
+    assert panel_source(0, 0, 1, 1) == 3
+}
+
+priv fn duration(seconds: u64) -> str {
+    let min = seconds / 60
+    let sec = seconds % 60
+    if sec < 10 { "$min:0$sec" } else { "$min:$sec" }
+}
+
+priv fn asking(activity: str, state: str) -> bool {
+    state == "alive" && activity == "needs_input"
+}
+
+test "current media wins, all stopped becomes empty" {
+    assert source(0, 0, 0) == 0
+    assert source(2, 20, 1) == 2
+    assert source(30, 25, 2) == 1
+    assert source(1, 0, 35) == 3
+    assert source(1, 10, 0) == 2
+}
+test "permission beats clock and media" {
+    assert priority(1) > priority(2)
+    assert priority(2) > priority(3)
+    assert priority(3) > priority(0)
+}
+test "only live sessions can ask" {
+    assert !asking("needs_input", "ended")
+    assert asking("needs_input", "alive")
+}
+test "clock does not wrap an hour" {
+    assert duration(0) == "0:00"
+    assert duration(1500) == "25:00"
+    assert duration(3605) == "60:05"
+}
+
+@export("an_remaining")
+pub fn remaining(deadline: u64, now: u64) -> u64 {
+    if deadline <= now { 0 } else { deadline - now }
+}
+
+@export("an_battery_event")
+pub fn battery_event(previous: u64, current: u64, changed: u64) -> u64 {
+    if current > 100 || previous > 100 { return 0 }
+    if changed != 0 { return 1 }
+    if current == 100 && previous < 100 { return 1 }
+    if battery_band(current) < battery_band(previous) { return 2 }
+    0
+}
+
+priv fn battery_band(percent: u64) -> u64 {
+    if percent <= 10 { 0 } else if percent <= 20 { 1 } else { 2 }
+}
+
+priv fn notice_style(kind: u64, icon: str, percent: u64) -> str {
+    if icon.starts_with("battery.") {
+        return match battery_band(percent) {
+            0 => "criticalSymbol", 1 => "askSymbol", _ => "successSymbol",
+        }
+    }
+    if icon == "exclamationmark.circle" || icon == "record.circle" || icon == "wifi.slash" { return "criticalSymbol" }
+    if icon == "capslock.fill" || icon == "lock.fill" || icon == "checkmark.circle.fill" || icon == "network" || icon == "wifi" { return "successSymbol" }
+    if icon == "capslock" || icon == "lock.open.fill" { return "activeSymbol" }
+    if icon == "sun.max.fill" || kind == 1 { return "askSymbol" }
+    if kind == 4 || icon == "timer" { return "successSymbol" }
+    if kind == 5 || icon.starts_with("speaker.wave") { return "activeSymbol" }
+    "symbol"
+}
+
+@export("an_clip_allowed")
+pub fn clip_allowed(blocked: u64, length: u64, sensitive: u64) -> u64 {
+    if blocked == 0 && sensitive == 0 && length > 0 && length <= 32768 { 1 } else { 0 }
+}
+
+test "a focus interval cannot underflow" {
+    assert remaining(45, 50) == 0
+    assert remaining(45, 15) == 30
+}
+test "battery notices only on crossings" {
+    assert battery_event(255, 14, 0) == 0
+    assert battery_event(99, 100, 0) == 1
+    assert battery_event(100, 100, 0) == 0
+    assert battery_event(100, 99, 0) == 0
+    assert battery_event(11, 10, 0) == 2
+    assert battery_event(21, 20, 0) == 2
+    assert battery_event(17, 16, 0) == 0
+    assert battery_event(89, 89, 1) == 1
+}
+test "indicator colors follow the actual level and activity" {
+    assert notice_style(3, "capslock", 0) == "activeSymbol"
+    assert notice_style(3, "capslock.fill", 0) == "successSymbol"
+    assert notice_style(3, "battery.100", 100) == "successSymbol"
+    assert notice_style(3, "battery.25", 21) == "successSymbol"
+    assert notice_style(3, "battery.25", 20) == "askSymbol"
+    assert notice_style(3, "battery.100.bolt", 11) == "askSymbol"
+    assert notice_style(3, "battery.100.bolt", 10) == "criticalSymbol"
+    assert notice_style(3, "battery.0", 0) == "criticalSymbol"
+    assert notice_style(1, "hand.raised.fill", 0) == "askSymbol"
+    assert notice_style(4, "checkmark.circle.fill", 0) == "successSymbol"
+    assert notice_style(5, "arrow.down.circle", 0) == "activeSymbol"
+    assert notice_style(3, "speaker.slash.fill", 0) == "symbol"
+}
+test "never ingest concealed or oversize text" {
+    assert clip_allowed(0, 4, 1) == 0
+    assert clip_allowed(0, 32769, 0) == 0
+    assert clip_allowed(1, 149, 0) == 0
+    assert clip_allowed(0, 385, 0) == 1
+}
+
+// Browser players often advertise explicit play and pause but no toggle.
+// Only use skip controls when previous/next track is unavailable.
+priv fn transport(button: str, playing: bool, play: bool, pause: bool, toggle: bool,
+                  next: bool, previous: bool, forward: bool, back: bool) -> str {
+    match button {
+        "play" => {
+            if playing && pause { return "1" }
+            if !playing && play { return "0" }
+            if toggle { "2" } else { "" }
+        },
+        "next" => if next { "4" } else if forward { "17" } else { "" },
+        "prev" => if previous { "5" } else if back { "18" } else { "" },
+        _ => "",
+    }
+}
+
+priv fn command(button: str) -> str needs { Mac } {
+    let owns_queue = get("queueCurrent.title").is_empty() || !get("music.path").is_empty() || yes("music.embedded")
+    if button == "next" && owns_queue && (num("upNext.count") > 0 || !get("mixRequest").is_empty()) { return "4" }
+    if !yes("music.limited") {
+        return match button { "next" => "4", "prev" => "5", _ => "2" }
+    }
+    transport(button, yes("music.playing"), yes("music.c0"), yes("music.c1"), yes("music.c2"),
+        yes("music.c4"), yes("music.c5"), yes("music.c17"), yes("music.c18"))
+}
+
+test "WebKit commands from the M2 session" {
+    assert transport("play", false, true, true, false, false, false, true, true) == "0"
+    assert transport("play", true, true, true, false, false, false, true, true) == "1"
+    assert transport("prev", true, true, true, false, false, false, true, true) == "18"
+    assert transport("next", true, true, true, false, false, false, true, true) == "17"
+    assert transport("next", false, true, true, true, true, true, true, true) == "4"
+    assert transport("prev", false, false, false, false, false, false, false, false) == ""
+}
+
+// The compact panel keeps its outer width. Only the split between
+// the label and the signal moves. Unknown profiles keep the original width.
+priv fn wave_width(size: str) -> u64 {
+    match size { "Short" => 22, "Medium" => 34, _ => 46 }
+}
+test "compact waveform widths preserve the old fallback" {
+    assert wave_width("Short") == 22
+    assert wave_width("Medium") == 34
+    assert wave_width("Long") == 46
+    assert wave_width("") == 46
+}
+
+priv fn wave_style(name: str) -> str {
+    match name { "Dense" => "Dense", "Contour" => "Contour", _ => "Bars" }
+}
+
+test "fresh and unknown waveform preferences use Bars" {
+    assert wave_style("") == "Bars"
+    assert wave_style("unknown") == "Bars"
+    assert wave_style("Bars") == "Bars"
+    assert wave_style("Dense") == "Dense"
+    assert wave_style("Contour") == "Contour"
+}
+
+// Five recent RMS readings for diagnostics. All renderers use the current
+// frequency spectrum, independent of this dB summary.
+@export("an_wave_step")
+pub fn wave_step(history: u64, loss: u64) -> u64 {
+    // Match the renderer's -80 dB floor. A measured quiet transient
+    // above that floor must not round down to silence in diagnostics.
+    let audible = if loss >= 800 { 0u64 } else { 800 - loss }
+    let level = (audible * audible * 100 + 639999) / 640000
+    (history % 4294967296) * 256 + level
+}
+
+test "silent samples and steady audio never generate a beat" {
+    assert wave_step(0, 1600) == 0
+    assert wave_step(0, 800) == 0
+    assert wave_step(0, 799) == 1
+    assert wave_step(0, 640) == 4
+    assert wave_step(0, 0) == 100
+    assert wave_step(0, 400) == 25
+    assert wave_step(0, 80) > wave_step(0, 200)
+    let bars = 0u64
+    for _i in 0..5 { bars = wave_step(bars, 120) }
+    assert wave_step(bars, 120) == bars
+    for _i in 0..5 { bars = wave_step(bars, 1200) }
+    assert bars == 0
+}
